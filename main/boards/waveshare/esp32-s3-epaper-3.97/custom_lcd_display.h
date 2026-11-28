@@ -53,6 +53,7 @@ private:
     const custom_epd_spi_t epd_spi_data;
     const int Width;      /* panel size, always 800 x 480 (landscape) */
     const int Height;
+    bool night_ = false;  /* Inkdeck Settings > Night mode: white on black */
     int rot_ = 0;         /* Inkdeck portrait: 0 or 1 (180 degrees), from the launcher setting */
     std::string last_user_, reply_;
     bool system_msg_ = false;

@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <vector>
 #include <cstring>
+#include "esp_rom_sys.h"
+#include "esp_timer.h"
 #include <string>
 #include <nvs.h>
 #include "board.h"
@@ -33,7 +35,8 @@ void CustomEpdDisplay::lvgl_flush_cb(lv_display_t* disp, const lv_area_t* area, 
     /* Inkdeck: LVGL draws a 480 x 800 portrait screen; turn it onto the 800 x 480 panel. */
     for (int y = area->y1; y <= area->y2; y++) {
         for (int x = area->x1; x <= area->x2; x++) {
-            uint8_t color = (*buffer < 0x7fff) ? DRIVER_COLOR_BLACK : DRIVER_COLOR_WHITE;
+            bool dark = (*buffer < 0x7fff) != driver->night_;   /* Inkdeck night mode: swap black and white */
+            uint8_t color = dark ? DRIVER_COLOR_BLACK : DRIVER_COLOR_WHITE;
             if (driver->rot_ == 0) driver->EPD_DrawColorPixel(driver->Width - 1 - y, x, color);
             else                   driver->EPD_DrawColorPixel(y, driver->Height - 1 - x, color);
             buffer++;
@@ -51,12 +54,14 @@ CustomEpdDisplay::CustomEpdDisplay(esp_lcd_panel_io_handle_t panel_io, esp_lcd_p
       Width(EXAMPLE_LCD_WIDTH),
       Height(EXAMPLE_LCD_HEIGHT) {
     nvs_handle_t nvs;
-    int32_t rot = 0;
+    int32_t rot = 0, night = 0;
     if (nvs_open("inkdeck", NVS_READONLY, &nvs) == ESP_OK) {   /* same setting as the Inkdeck launcher */
         nvs_get_i32(nvs, "rot", &rot);
+        nvs_get_i32(nvs, "night", &night);
         nvs_close(nvs);
     }
     rot_ = rot & 1;
+    night_ = night != 0;
     ESP_LOGI(TAG, "Initialize SPI");
     spi_port_init();
     spi_gpio_init();
@@ -148,8 +153,9 @@ void CustomEpdDisplay::spi_port_init() {
 
 void CustomEpdDisplay::read_busy() {
     int busy = epd_spi_data.busy;
-    while (gpio_get_level((gpio_num_t)busy) == 1) {
-        vTaskDelay(pdMS_TO_TICKS(5));  // LOW: idle, HIGH: busy
+    int64_t t0 = esp_timer_get_time();
+    while (gpio_get_level((gpio_num_t)busy) == 1 && esp_timer_get_time() - t0 < 15000000) {
+        vTaskDelay(1);  // LOW: idle, HIGH: busy (give up after 15 s instead of hanging forever)
     }
 }
 
@@ -284,7 +290,7 @@ void CustomEpdDisplay::EPD_Init() {
     set_rst_1();
     vTaskDelay(pdMS_TO_TICKS(50));
     set_rst_0();
-    vTaskDelay(pdMS_TO_TICKS(2));
+    esp_rom_delay_us(2000);   /* Inkdeck: at the 100 Hz tick, pdMS_TO_TICKS(2) is 0 and the reset never happened */
     set_rst_1();
     vTaskDelay(pdMS_TO_TICKS(50));
 
@@ -362,7 +368,7 @@ void CustomEpdDisplay::EPD_Init_Partial() {
     set_rst_1();
     vTaskDelay(pdMS_TO_TICKS(50));
     set_rst_0();
-    vTaskDelay(pdMS_TO_TICKS(2));
+    esp_rom_delay_us(2000);   /* Inkdeck: at the 100 Hz tick, pdMS_TO_TICKS(2) is 0 and the reset never happened */
     set_rst_1();
     vTaskDelay(pdMS_TO_TICKS(50));
 
